@@ -55,11 +55,32 @@ build also works offline. `idnits` is a useful sanity check on each `.txt`.
 
 ## Test vectors
 
-`vectors/make_vectors.py` regenerates the Appendix A test vectors of the SCITT
-draft (Ed25519, deterministic seeds; `vectors/vectors.txt` and the four `.cose`
-files are its output).
+The files in `vectors/` are prepared for Appendix A of the -03 revision of the
+SCITT draft. At the time of this update, -03 has not been posted and its text is
+not in this repository; the SCITT draft linked above is -02.
+
+`vectors/make_vectors.py` generates the individual records (Ed25519,
+deterministic test seeds, not for any other use); `vectors/vectors.txt` and the
+five `.cose` files are its output, written to the current directory. The Agent
+Credential revocation vector was contributed by Tymofii Pidlisnyi.
+
+`vectors/test_bundle.py` builds a Bundle from those records, writes it to
+`vectors/complete-bundle.cbor`, and runs passing and failing cases against it.
+With Python 3.11 or later, from the repository root:
+
+```
+uv run --with cbor2 --with pynacl python vectors/test_bundle.py
+```
+
+It is a test verifier, not a product and not an independent implementation. It
+covers verification steps 1 to 14 only as far as this Bundle and its test cases
+need, and does not implement Sub-agents, admission, delegation status or Linked
+Verification. The drafts define no format for a signed tree size and root, so
+the script uses one made only for the test.
 
 ## Status
 
-Both drafts are -01 individual submissions intended for discussion in the SCITT
-and WIMSE working groups. Discussion takes place on the lists above.
+Both drafts are individual submissions intended for discussion in the SCITT and
+WIMSE working groups. At the time of this update, the latest posted revisions are
+-02 of the SCITT draft and -03 of the WIMSE draft. Discussion takes place on the
+lists above.

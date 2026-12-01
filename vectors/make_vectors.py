@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate the test vectors in Appendix A of
-draft-thaha-scitt-agent-execution-evidence-01.
+draft-thaha-scitt-agent-execution-evidence-03.
 
 Deterministic: seeds are fixed so the output is reproducible.
 Requires: cbor2, pynacl.
