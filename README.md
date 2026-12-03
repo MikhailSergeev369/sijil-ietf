@@ -80,6 +80,11 @@ need, and does not implement Sub-agents, admission, delegation status or Linked
 Verification. The drafts define no format for a signed tree size and root, so
 the script uses one made only for the test.
 
+## Proposed examples
+
+- [Shared gateway: selection, observed egress and admission](examples/shared-gateway.md)
+  is a design proposal for discussion. The fixture has not been implemented or run.
+
 ## Status
 
 Both drafts are individual submissions intended for discussion in the SCITT and
