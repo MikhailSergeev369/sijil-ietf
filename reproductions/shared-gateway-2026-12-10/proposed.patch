@@ -1,23 +1,32 @@
 diff --git a/examples/shared-gateway.md b/examples/shared-gateway.md
 --- a/examples/shared-gateway.md
 +++ b/examples/shared-gateway.md
-@@ -87,1 +87,5 @@
--pointer is insufficient to identify an earlier attempt's applicable rules.
-+pointer is insufficient to identify an earlier attempt's applicable rules.
+@@ -85,6 +85,10 @@
+ not establish either property. They require accepted observation evidence or
+ an explicit trust premise about the instrumentation. A current configuration
+ pointer is insufficient to identify an earlier attempt's applicable rules.
 +
 +For this fixture, if complete activation capture or the binding to actual
 +use is unresolved, the applicable configuration for the attempt remains
 +unknown. Preserve any separately supported finding, including B's admission.
-@@ -139,1 +143,5 @@
--`allow`**. Verifying a signed `block` record does not meet that condition.
-+`allow`**. Verifying a signed `block` record does not meet that condition.
+ 
+ ### Selection and egress records
+ 
+@@ -137,9 +141,16 @@
+ 
+ A positive result for all three claims requires **B's admission decision to be
+ `allow`**. Verifying a signed `block` record does not meet that condition.
 +
 +Evaluate the binding of B's decision to the transport attempt separately from
 +the decision value. A verified `block` decision may be linked to the attempt
 +without establishing admission with `allow`.
-@@ -142,1 +150,4 @@
+ 
+ Check signatures and each key's accepted role and validity under the declared
 -time basis. Match the snapshot, selection hash, caller reference, attempt
 +time basis. For egress, this includes the relying party's acceptance of the
 +observer's key for G/7 and the specified observation point. Acceptance of the
 +key's role is separate from the basis for relying on its runtime assertions.
 +Match the snapshot, selection hash, caller reference, attempt
+ identifier, selected backend, authenticated peer identities and stream binding.
+ With no change to fields covered by `call_digest`, require:
+ 
