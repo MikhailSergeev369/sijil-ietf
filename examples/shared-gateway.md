@@ -1,8 +1,9 @@
 # A proposed shared-gateway example for AEE
 
-**Status:** an unimplemented, unrun documentation proposal for AEE -04 discussion.
-The record names and fields below are illustrative. This document proposes no
-normative change and reports no test result.
+**Status:** a documentation proposal for AEE -04 discussion. The record names
+and fields are illustrative, not normative. Separate synthetic controls and
+local TLS endpoint experiments are linked below; the full fixture remains
+unimplemented.
 
 AEE -03 leaves open what a gateway forwarding statement should establish:
 route selection or observed egress, and how a recipient identifies the
@@ -86,6 +87,10 @@ not establish either property. They require accepted observation evidence or
 an explicit trust premise about the instrumentation. A current configuration
 pointer is insufficient to identify an earlier attempt's applicable rules.
 
+If complete activation capture or binding to actual use is unresolved, the
+applicable configuration remains unknown under this fixture's verification
+path. Preserve separately supported findings.
+
 ### Selection and egress records
 
 At sequence 41, G/7 signs:
@@ -137,9 +142,14 @@ gateway and companion records accompany the Linked Bundle.
 
 A positive result for all three claims requires **B's admission decision to be
 `allow`**. Verifying a signed `block` record does not meet that condition.
+Evaluate the link of B's decision to the attempt separately from its value:
+a verified `block` may be linked without establishing admission with `allow`.
 
 Check signatures and each key's accepted role and validity under the declared
-time basis. Match the snapshot, selection hash, caller reference, attempt
+time basis. For egress, check that the relying party accepts the observer's
+key for G/7 and the specified observation point. Key-role acceptance is
+separate from the basis for relying on runtime assertions.
+Match the snapshot, selection hash, caller reference, attempt
 identifier, selected backend, authenticated peer identities and stream binding.
 With no change to fields covered by `call_digest`, require:
 
@@ -164,7 +174,15 @@ application evidence.
 | Snapshots 17 and 18 route blue differently; only a current pointer is available. | The applicable configuration is unknown. Preserve any separately verified admission finding from B. |
 | G rewrites the path to `/v2/invoices`. | Retain both digests. Ordinary caller-to-B Linked Verification reports a digest mismatch; a transformation claim requires separate evidence. |
 
-## 6. Questions before implementation
+## 6. Review controls
+
+The [companion review cases](shared-gateway-review.md) separate decision value,
+transport correlation, observation adequacy and configuration applicability.
+The [research reproduction instructions][research] describe synthetic signed
+records and local HTTP/2/TLS endpoint experiments. They do not establish
+interface-level egress, complete activation capture or full Linked Verification.
+
+## 7. Questions before implementation
 
 1. What exact signed encodings, key-role bindings and verification rules should
    the selection, egress and companion records use?
@@ -192,3 +210,5 @@ Complete Bundle][aee-bundle]
 [tls]: https://www.rfc-editor.org/rfc/rfc9266.html#section-2
 [tls-use]: https://www.rfc-editor.org/rfc/rfc9266.html#section-4.1
 [vectors]: https://github.com/devinwarp/sijil-ietf/tree/f71ff596f3ed23a9025e6d282c41bd758dfe2784/vectors
+
+[research]: https://github.com/MikhailSergeev369/sijil-ietf/blob/09fa1190be72851faba5b206bbfeef4a43710e44/reproductions/shared-gateway-2026-12-10/REPRODUCE.md
