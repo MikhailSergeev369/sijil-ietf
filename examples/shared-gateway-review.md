@@ -7,13 +7,15 @@ These are semantic review questions, not AEE wire vectors. Assume accepted keys,
 | C1 | B signs allow for the same attempt and stream binding. |
 | C2 | B signs block for the same attempt and stream binding. |
 | C3 | B signs allow for a different attempt and stream binding; content is identical. |
-| C4 | Egress record is signed by a key not accepted for the observation point. |
+| C4a | Egress key is not accepted for the observation point; independent accepted B evidence identifies the target attempt and allow. |
+| C4b | Same as C4a, but no independent basis identifies B's decision with the target attempt. |
 | C5 | B's record is missing. |
 | C6 | Egress and B match, but the activation capture premise is unresolved. |
 | C7 | Egress and B match, but the selection hash refers to a different signed selection. |
-| C8 | Egress record describes endpoint receipt rather than the required interface observation. |
+| C8a | Egress record describes endpoint receipt rather than the required interface observation; independent accepted B evidence identifies the target attempt and allow. |
+| C8b | Same as C8a, but no independent basis identifies B's decision with the target attempt. |
 
-For each case report: target admission with allow, egress-to-decision link, applicable configuration, and selection-to-egress link. State any additional premise needed. Treat these as separate questions; do not infer execution.
+For C4a/b and C8a/b, assume independent accepted actual-use and activation evidence for configuration; do not derive configuration from the inadequate egress record. For each case report: target admission with allow, egress-to-decision link, applicable configuration, and selection-to-egress link. State any additional premise needed. Treat these as separate questions; do not infer execution.
 
 For an independent first reading, record answers before consulting the research results or reference evaluator. The expected answers are maintained separately by the contributor; this is a proposed review exercise, not a completed blind study.
 
