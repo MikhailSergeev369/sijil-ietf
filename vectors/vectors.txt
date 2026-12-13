@@ -377,3 +377,9 @@ h'046dec9fb3486f0f18fe2d645e946c534be82a687568cfa4d35268dd5f81fdbb'
   h'a5010802822f5820c5244f19affe7869c7831f7232e28cc2df7f0d552d3ac2479045e957cc709ceb0301041a6ab28d0005756167656e74206b657920636f6d70726f6d69736564',
   h'bba9e995163f4253dc57a2e9c6624baf6d7c3f3d184820e4127279c76c76ed5c4773628436118609943a8b8caa34e1ad970aafe4eb6bd7cfb372bef40c8c5400'
 ])
+
+--- Re-encoded Agent Credential Signed Statement (vectors/agent-credential-reencoded.cose)
+The Agent Credential Signed Statement with CBOR tag 18 as d9 0012 in place of d2.
+It decodes to the same value and its signature verifies.
+Statement digest as registered: f43e38c7f77a80664af4c1f3728c485bba4fa9e788b793bd5062836c26925c00
+Statement digest of the d2 form: c5244f19affe7869c7831f7232e28cc2df7f0d552d3ac2479045e957cc709ceb

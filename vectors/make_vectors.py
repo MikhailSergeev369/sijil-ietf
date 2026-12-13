@@ -54,12 +54,44 @@ def sign1(sk, kid, claims, content_type, payload):
     return cbor2.CBORTag(18, [phdr_b, {}, payload, sig])
 
 
+def _head(b, i):
+    """(major type, argument, next index) of the CBOR item head at b[i].
+    Indefinite lengths are not accepted (KeyError)."""
+    mt, ai = b[i] >> 5, b[i] & 31
+    if ai < 24:
+        return mt, ai, i + 1
+    n = {24: 1, 25: 2, 26: 4, 27: 8}[ai]
+    return mt, int.from_bytes(b[i + 1:i + 1 + n], "big"), i + 1 + n
+
+
+def _skip(b, i):
+    """Index after the definite-length CBOR item at b[i]."""
+    mt, arg, j = _head(b, i)
+    if mt in (2, 3):
+        return j + arg
+    for _ in range({4: arg, 5: 2 * arg, 6: 1}.get(mt, 0)):
+        j = _skip(b, j)
+    return j
+
+
+def statement_digest_bytes(raw):
+    """SHA-256 over a Signed Statement as registered: every octet as it was
+    registered, except that the unprotected header is replaced in place by the
+    empty map (0xa0). Nothing is decoded and re-encoded, so a statement
+    registered with a non-preferred encoding keeps it. A Receipt added later
+    does not change the result."""
+    mt, tag, i = _head(raw, 0)
+    assert (mt, tag) == (6, 18)
+    mt, n, i = _head(raw, i)
+    assert (mt, n) == (4, 4)
+    i = _skip(raw, i)                      # protected header (a byte string)
+    assert raw[i] >> 5 == 5                # unprotected header (a map)
+    return digest(raw[:i] + b"\xa0" + raw[_skip(raw, i):])
+
+
 def statement_digest(ss):
-    """SHA-256 over a Signed Statement as registered: tag 18, the unprotected
-    header replaced by the empty map (0xa0), and the protected header, payload
-    and signature as signed. A Receipt added later does not change it."""
-    phdr_b, _, payload, sig = ss.value
-    return digest(enc(cbor2.CBORTag(18, [phdr_b, {}, payload, sig])))
+    """statement_digest_bytes over the preferred encoding of a statement we built."""
+    return statement_digest_bytes(enc(ss))
 
 
 # ------------------------------------------------------ CBOR diagnostic
@@ -331,12 +363,31 @@ assert statement_digest(sign1(harness_sk, HARNESS_KID, {1: HARNESS_ISS, 2: LOGIC
 VerifyKey(agent_pk).verify(enc(agent_sig_structure), agent_sig)
 assert hashlib.sha256(enc(r1)).digest() == h1 and r1[3] == h0 and r2[3] == h1
 
+# The digest is over the bytes as registered. The Agent Credential with its tag 18
+# written in a longer head (d9 0012 for d2) decodes to the same value and its
+# signature verifies, but its statement digest differs: a verifier must not
+# decode and re-encode before hashing.
+canonical_bytes = enc(agent_cred_ss)
+assert canonical_bytes[0] == 0xD2
+reencoded = b"\xd9\x00\x12" + canonical_bytes[1:]
+assert cbor2.loads(reencoded) == cbor2.loads(canonical_bytes)
+verify(cbor2.loads(reencoded), harness_pk)
+reencoded_digest = statement_digest_bytes(reencoded)
+assert reencoded_digest == digest(reencoded)          # its unprotected header is already empty
+assert reencoded_digest != agent_cred_digest
+out.append("--- Re-encoded Agent Credential Signed Statement (vectors/agent-credential-reencoded.cose)\n"
+           "The Agent Credential Signed Statement with CBOR tag 18 as d9 0012 in place of d2.\n"
+           "It decodes to the same value and its signature verifies.\n"
+           f"Statement digest as registered: {reencoded_digest[1].hex()}\n"
+           f"Statement digest of the d2 form: {agent_cred_digest[1].hex()}\n")
+
 text = "\n".join(out)
 open("vectors.txt", "w").write(text)
 open("agent-credential.cose", "wb").write(enc(agent_cred_ss))
 open("execution-receipt-2.cose", "wb").write(enc(r2_ss))
 open("execution-epoch.cose", "wb").write(enc(epoch_ss))
 open("agent-registration.cose", "wb").write(enc(registration_ss))
+open("agent-credential-reencoded.cose", "wb").write(reencoded)
 open("agent-credential-revocation.cose", "wb").write(enc(revocation_ss))
 open("serving-party-credential.cose", "wb").write(enc(serving_cred_ss))
 print(text)
