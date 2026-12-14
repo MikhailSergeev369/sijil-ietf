@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A complete Bundle vector for draft-thaha-scitt-agent-execution-evidence-03,
+"""A complete Bundle vector for draft-thaha-scitt-agent-execution-evidence-04,
 with passing and failing cases for the verification steps.
 
 Run: uv run --with cbor2 --with pynacl python test_bundle.py
@@ -26,9 +26,10 @@ from nacl.signing import SigningKey, VerifyKey
 HERE = pathlib.Path(__file__).resolve().parent
 with tempfile.TemporaryDirectory() as d, contextlib.chdir(d), \
         contextlib.redirect_stdout(io.StringIO()):
-    V = runpy.run_path(str(HERE / "make_vectors.py"))  # reuses the -03 records
+    V = runpy.run_path(str(HERE / "make_vectors.py"))  # reuses the -04 records
 
 enc, digest, mth, sign1 = V["enc"], V["digest"], V["mth"], V["sign1"]
+statement_digest = V["statement_digest"]
 H = lambda b: hashlib.sha256(b).digest()
 CT = "application/aee-statement+cbor"
 NBF, EXP, T0 = V["NBF"], V["EXP"], V["T0"]
@@ -70,7 +71,7 @@ epoch2 = {1: 6, 2: AGENT, 3: 3, 4: 4, 5: h[2], 6: h[4], 7: mth(h[3:]), 8: 2}
 
 PERIOD_END, REVIEW = S0 - 1000, 86400
 assurance = {
-    1: 7, 2: ASSESSOR, 3: digest(enc(cred)), 4: V["pack_digest"], 5: V["config_digest"],
+    1: 7, 2: ASSESSOR, 3: V["agent_cred_digest"], 4: V["pack_digest"], 5: V["config_digest"],
     6: ASSESSOR + "/suite", 7: "1.0", 8: 1, 10: {1: NBF, 2: EXP},
     11: {"status_list": {"idx": 0, "uri": STATUS_URI}}, 12: 4,
     13: {1: reg[5], 2: digest(b"models"), 3: digest(b"tools"), 4: 2, 5: "billing",
@@ -229,7 +230,7 @@ def verify(data, policy=None, checkpoint=None):
         m = s["m"] = cbor2.loads(s["payload"])
         need(s["h"][15]["aee_type"] == m[1] and s["h"][3] == CT and enc(m) == s["payload"],
              3, "E_TYPE_MISMATCH")
-        s["iss"], s["digest"] = s["h"][15][1], digest(s["payload"])
+        s["iss"], s["digest"] = s["h"][15][1], digest(s["entry"])  # statement digest
 
     of = lambda t: [s for s in S if s["m"][1] == t]
     R = B[2]
@@ -466,8 +467,9 @@ def with_cred(**kw):
     c2 = copy.deepcopy(cred)
     if "runtime_until" in kw:
         c2[11][0][5] = kw["runtime_until"]
-    a2 = {**assurance, 3: digest(enc(c2))}
-    log = replace("credential", statement(HARNESS, AGENT, c2))
+    cs2 = statement(HARNESS, AGENT, c2)
+    a2 = {**assurance, 3: statement_digest(cs2)}
+    log = replace("credential", cs2)
     return [(n, statement(ASSESSOR, V["LOGICAL_ID"], a2) if n == "assurance" else ss, w)
             for n, ss, w in log]
 
@@ -552,8 +554,9 @@ def cases():
     yield "epoch registered at credential exp", b, c_, None, (5, "E_RUNTIME_IDENTITY"), None
     c3 = copy.deepcopy(cred)
     c3[7][2] = S0 + 10
-    a3 = {**assurance, 3: digest(enc(c3))}
-    log = [(n, {"credential": statement(HARNESS, AGENT, c3),
+    cs3 = statement(HARNESS, AGENT, c3)
+    a3 = {**assurance, 3: statement_digest(cs3)}
+    log = [(n, {"credential": cs3,
                 "assurance": statement(ASSESSOR, V["LOGICAL_ID"], a3)}.get(n, ss), w)
            for n, ss, w in default_log()]
     b, c_ = build(log)
@@ -596,8 +599,9 @@ def cases():
     def revoked_log(ss):
         return default_log() + [("revocation", ss, S0 + 20)]
 
-    def revoke(iss, sub, payload):
-        return statement(iss, sub, {1: 8, 2: digest(enc(payload)), 3: 1, 4: S0 + 20})
+    def revoke(iss, sub, target):
+        """target: the Signed Statement being revoked."""
+        return statement(iss, sub, {1: 8, 2: statement_digest(target), 3: 1, 4: S0 + 20})
 
     appendix = V["revocation_ss"]
     # its iat is later than every receipt, and step 4 still fails them all
@@ -607,11 +611,11 @@ def cases():
     # gap: the producer registers it, then leaves it out of the Bundle
     yield "same revocation left out of the Bundle", edit(b, lambda x: x[1].pop()), c_, \
         None, "PASS", None
-    b, c_ = build(revoked_log(revoke(ASSESSOR, AGENT, cred)))
+    b, c_ = build(revoked_log(revoke(ASSESSOR, AGENT, statement(HARNESS, AGENT, cred))))
     yield "credential revocation from another Issuer ignored", b, c_, None, "PASS", None
-    b, c_ = build(revoked_log(revoke(REGISTER, V["LOGICAL_ID"], reg)))
+    b, c_ = build(revoked_log(revoke(REGISTER, V["LOGICAL_ID"], statement(REGISTER, V["LOGICAL_ID"], reg))))
     yield "agent registration revoked", b, c_, None, (4, "E_REGISTRATION"), None
-    b, c_ = build(revoked_log(revoke(SA, V["LOGICAL_ID"], assurance)))
+    b, c_ = build(revoked_log(revoke(SA, V["LOGICAL_ID"], statement(ASSESSOR, V["LOGICAL_ID"], assurance))))
     yield "assurance revoked by the Supervisory Authority", b, c_, None, \
         (14, "E_ASSURANCE_STATUS"), None
 

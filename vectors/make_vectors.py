@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate the test vectors in Appendix A of
-draft-thaha-scitt-agent-execution-evidence-03.
+draft-thaha-scitt-agent-execution-evidence-04.
 
 Deterministic: seeds are fixed so the output is reproducible.
 Requires: cbor2, pynacl.
@@ -54,6 +54,46 @@ def sign1(sk, kid, claims, content_type, payload):
     return cbor2.CBORTag(18, [phdr_b, {}, payload, sig])
 
 
+def _head(b, i):
+    """(major type, argument, next index) of the CBOR item head at b[i].
+    Indefinite lengths are not accepted (KeyError)."""
+    mt, ai = b[i] >> 5, b[i] & 31
+    if ai < 24:
+        return mt, ai, i + 1
+    n = {24: 1, 25: 2, 26: 4, 27: 8}[ai]
+    return mt, int.from_bytes(b[i + 1:i + 1 + n], "big"), i + 1 + n
+
+
+def _skip(b, i):
+    """Index after the definite-length CBOR item at b[i]."""
+    mt, arg, j = _head(b, i)
+    if mt in (2, 3):
+        return j + arg
+    for _ in range({4: arg, 5: 2 * arg, 6: 1}.get(mt, 0)):
+        j = _skip(b, j)
+    return j
+
+
+def statement_digest_bytes(raw):
+    """SHA-256 over a Signed Statement as registered: every octet as it was
+    registered, except that the unprotected header is replaced in place by the
+    empty map (0xa0). Nothing is decoded and re-encoded, so a statement
+    registered with a non-preferred encoding keeps it. A Receipt added later
+    does not change the result."""
+    mt, tag, i = _head(raw, 0)
+    assert (mt, tag) == (6, 18)
+    mt, n, i = _head(raw, i)
+    assert (mt, n) == (4, 4)
+    i = _skip(raw, i)                      # protected header (a byte string)
+    assert raw[i] >> 5 == 5                # unprotected header (a map)
+    return digest(raw[:i] + b"\xa0" + raw[_skip(raw, i):])
+
+
+def statement_digest(ss):
+    """statement_digest_bytes over the preferred encoding of a statement we built."""
+    return statement_digest_bytes(enc(ss))
+
+
 # ------------------------------------------------------ CBOR diagnostic
 def diag(o, ind=0):
     pad = "  " * ind
@@ -97,10 +137,10 @@ registration = {
     7: {1: NBF, 2: EXP + 31536000},
 }
 registration_payload = enc(registration)
-registration_digest = digest(registration_payload)
 registration_ss = sign1(register_sk, REGISTER_KID,
                         {1: REGISTER_ISS, 2: LOGICAL_ID, "aee_type": 9},
                         "application/aee-statement+cbor", registration_payload)
+registration_digest = statement_digest(registration_ss)
 
 agent_cred = {
     1: 1,                       # aee-type = agent-credential
@@ -121,10 +161,10 @@ agent_cred = {
     13: registration_digest,                              # registration_digest
 }
 agent_cred_payload = enc(agent_cred)
-agent_cred_digest = digest(agent_cred_payload)
 claims = {1: HARNESS_ISS, 2: AGENT_ID, "aee_type": 1}
 agent_cred_ss = sign1(harness_sk, HARNESS_KID, claims,
                       "application/aee-statement+cbor", agent_cred_payload)
+agent_cred_digest = statement_digest(agent_cred_ss)
 
 # ------------------------------------------------- 2. Policy pack / config
 pack_bytes = b'{"pack":"example-deployment-pack","v":"1.0.0"}'
@@ -207,7 +247,10 @@ serving_cred = {
     5: {1: NBF, 2: EXP},
     7: ["api.customer.example"],   # hosts
 }
-serving_cred_digest = digest(enc(serving_cred))
+serving_cred_ss = sign1(serving_sk, SERVING_KID,
+                        {1: SERVING_ISS, 2: SERVICE_ID, "aee_type": 10},
+                        "application/aee-statement+cbor", enc(serving_cred))
+serving_cred_digest = statement_digest(serving_cred_ss)
 serving_pack = digest(b'{"pack":"example-serving-pack","v":"1.0.0"}')
 serving_entries = [["openapi.json", digest(b'{"openapi":"3.1.0"}'), 6]]
 serving_config = digest(enc(serving_entries))
@@ -253,10 +296,10 @@ emit("A.1 Keys", {"harness_sk_seed": bytes.fromhex("11"*32), "harness_pk": harne
                   "register_sk_seed": bytes.fromhex("33"*32), "register_pk": register_pk,
                   "serving_sk_seed": bytes.fromhex("44"*32), "serving_pk": serving_pk})
 emit("A.2 Agent Registration Statement payload", registration)
-emit("A.2 Agent Registration Statement payload digest", registration_digest)
+emit("A.2 Agent Registration Statement digest", registration_digest)
 emit("A.2 Agent Registration Signed Statement", registration_ss)
 emit("A.2 Agent Credential Statement payload", agent_cred)
-emit("A.2 Agent Credential Statement payload digest", agent_cred_digest)
+emit("A.2 Agent Credential Statement digest", agent_cred_digest)
 emit("A.2 Agent Credential Signed Statement", agent_cred_ss)
 emit("A.3 Configuration Integrity entries and digest", {"entries": entries, "config_digest": config_digest})
 emit("A.4 Execution Receipt seq 0 (task_start)", r0)
@@ -272,14 +315,15 @@ emit("A.5 Execution Epoch Statement", epoch)
 emit("A.5 Execution Epoch Signed Statement", epoch_ss)
 emit("A.4 call_digest (POST /invoices)", CALL_DIGEST)
 emit("A.6 Serving Party Credential Statement payload", serving_cred)
-emit("A.6 Serving Party Credential payload digest", serving_cred_digest)
+emit("A.6 Serving Party Credential Signed Statement", serving_cred_ss)
+emit("A.6 Serving Party Credential Statement digest", serving_cred_digest)
 emit("A.6 Serving Party configuration entries and digest", {"entries": serving_entries, "config_digest": serving_config})
 emit("A.6 Admission receipt seq 0", a0)
 emit("A.6 record-hash(admission 0)", ha0)
 
 # ------------------------------------------------- 7. Revocation Statement
 # The Issuer of the Agent Credential revokes it after a key compromise.
-# subject_digest is the digest of the revoked statement's payload, and sub
+# subject_digest is the statement digest of the revoked statement, and sub
 # repeats the sub of the revoked statement (Identifiers section).
 REVOKED_AT = NBF + 86400  # one day into the credential's validity
 revocation = {
@@ -290,13 +334,13 @@ revocation = {
     5: "agent key compromised",  # reason
 }
 revocation_payload = enc(revocation)
-revocation_digest = digest(revocation_payload)
 revocation_ss = sign1(harness_sk, HARNESS_KID,
                       {1: HARNESS_ISS, 2: AGENT_ID, "aee_type": 8},
                       "application/aee-statement+cbor", revocation_payload)
+revocation_digest = statement_digest(revocation_ss)
 
 emit("Revocation Statement payload (revokes the Agent Credential)", revocation)
-emit("Revocation Statement payload digest", revocation_digest)
+emit("Revocation Statement digest", revocation_digest)
 emit("Revocation Signed Statement", revocation_ss)
 
 # ------------------------------------------------- sanity: verify signatures
@@ -308,8 +352,34 @@ verify(agent_cred_ss, harness_pk); verify(r2_ss, harness_pk); verify(epoch_ss, h
 verify(registration_ss, register_pk)
 verify(revocation_ss, harness_pk)
 assert revocation[2] == agent_cred_digest
+# a Receipt in the unprotected header leaves the statement digest unchanged;
+# the protected header is covered
+_p, _u, _pl, _sg = agent_cred_ss.value
+assert statement_digest(cbor2.CBORTag(18, [_p, {394: [b"receipt"]}, _pl, _sg])) == agent_cred_digest
+assert statement_digest(sign1(register_sk, REGISTER_KID, {1: REGISTER_ISS, 2: LOGICAL_ID, "aee_type": 9},
+                              "application/aee-statement+cbor", registration_payload)) == registration_digest
+assert statement_digest(sign1(harness_sk, HARNESS_KID, {1: HARNESS_ISS, 2: LOGICAL_ID, "aee_type": 9},
+                              "application/aee-statement+cbor", registration_payload)) != registration_digest
 VerifyKey(agent_pk).verify(enc(agent_sig_structure), agent_sig)
 assert hashlib.sha256(enc(r1)).digest() == h1 and r1[3] == h0 and r2[3] == h1
+
+# The digest is over the bytes as registered. The Agent Credential with its tag 18
+# written in a longer head (d9 0012 for d2) decodes to the same value and its
+# signature verifies, but its statement digest differs: a verifier must not
+# decode and re-encode before hashing.
+canonical_bytes = enc(agent_cred_ss)
+assert canonical_bytes[0] == 0xD2
+reencoded = b"\xd9\x00\x12" + canonical_bytes[1:]
+assert cbor2.loads(reencoded) == cbor2.loads(canonical_bytes)
+verify(cbor2.loads(reencoded), harness_pk)
+reencoded_digest = statement_digest_bytes(reencoded)
+assert reencoded_digest == digest(reencoded)          # its unprotected header is already empty
+assert reencoded_digest != agent_cred_digest
+out.append("--- Re-encoded Agent Credential Signed Statement (vectors/agent-credential-reencoded.cose)\n"
+           "The Agent Credential Signed Statement with CBOR tag 18 as d9 0012 in place of d2.\n"
+           "It decodes to the same value and its signature verifies.\n"
+           f"Statement digest as registered: {reencoded_digest[1].hex()}\n"
+           f"Statement digest of the d2 form: {agent_cred_digest[1].hex()}\n")
 
 text = "\n".join(out)
 open("vectors.txt", "w").write(text)
@@ -317,6 +387,8 @@ open("agent-credential.cose", "wb").write(enc(agent_cred_ss))
 open("execution-receipt-2.cose", "wb").write(enc(r2_ss))
 open("execution-epoch.cose", "wb").write(enc(epoch_ss))
 open("agent-registration.cose", "wb").write(enc(registration_ss))
+open("agent-credential-reencoded.cose", "wb").write(reencoded)
 open("agent-credential-revocation.cose", "wb").write(enc(revocation_ss))
+open("serving-party-credential.cose", "wb").write(enc(serving_cred_ss))
 print(text)
 print("hex sizes:", len(enc(agent_cred_ss)), len(enc(r2_ss)), len(enc(epoch_ss)))
