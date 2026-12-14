@@ -19,6 +19,7 @@ import pathlib
 import runpy
 import tempfile
 import zlib
+from collections.abc import Mapping
 
 import cbor2
 from nacl.signing import SigningKey, VerifyKey
@@ -213,7 +214,10 @@ def verify(data, policy=None, checkpoint=None):
             rprot, runprot, rpayload, rsig = cbor2.loads(raw).value
             rh = cbor2.loads(rprot)
             need(rh.get(395) == 1 and rpayload is None, 1, "E_RECEIPT_SIG")
-            for pr in runprot[396][-1]:
+            vdp = runprot.get(396)
+            proofs = vdp.get(-1) if isinstance(vdp, Mapping) else None
+            need(isinstance(proofs, (list, tuple)) and proofs, 1, "E_RECEIPT_SIG")
+            for pr in proofs:
                 size, index, proof = cbor2.loads(pr)
                 root = root_from_path(entry, index, size, proof)
                 need(root and signed_by(TS_PK, rprot, root, rsig), 1, "E_RECEIPT_SIG")
@@ -494,6 +498,16 @@ def cases():
     no_rcpt = edit(full, lambda b: b[1].__setitem__(0, cbor2.CBORTag(
         18, [b[1][0].value[0], {}, *b[1][0].value[2:]])))
     yield "statement with no Receipt", no_rcpt, cp, None, (1, "E_RECEIPT_SIG"), None
+
+    def empty_proofs(b):
+        # Keep the Agent Credential Receipt. Empty only its outer proof list.
+        prot, unprot, payload, sig = b[1][1].value
+        rp, ru, body, rsig = cbor2.loads(unprot[394][0]).value
+        ru = {**ru, 396: {**ru[396], -1: []}}
+        receipt = enc(cbor2.CBORTag(18, [rp, ru, body, rsig]))
+        b[1][1] = cbor2.CBORTag(18, [prot, {**unprot, 394: [receipt]}, payload, sig])
+    yield "Receipt with empty inclusion-proof list", edit(full, empty_proofs), cp, None, \
+        (1, "E_RECEIPT_SIG"), None
 
     def bad_receipt(b):
         prot, unprot, payload, sig = b[1][3].value
