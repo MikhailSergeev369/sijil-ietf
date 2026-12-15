@@ -219,6 +219,7 @@ def verify(data, policy=None, checkpoint=None):
             need(isinstance(proofs, (list, tuple)) and proofs, 1, "E_RECEIPT_SIG")
             for pr in proofs:
                 size, index, proof = cbor2.loads(pr)
+                need(isinstance(proof, (list, tuple)), 1, "E_RECEIPT_SIG")
                 root = root_from_path(entry, index, size, proof)
                 need(root and signed_by(TS_PK, rprot, root, rsig), 1, "E_RECEIPT_SIG")
             if 6 in rh.get(15, {}):
@@ -507,6 +508,18 @@ def cases():
         receipt = enc(cbor2.CBORTag(18, [rp, ru, body, rsig]))
         b[1][1] = cbor2.CBORTag(18, [prot, {**unprot, 394: [receipt]}, payload, sig])
     yield "Receipt with empty inclusion-proof list", edit(full, empty_proofs), cp, None, \
+        (1, "E_RECEIPT_SIG"), None
+
+    def byte_string_path(b):
+        # The first Receipt has one proof. Change only its empty path from [] to h''.
+        prot, unprot, payload, sig = b[1][0].value
+        rp, ru, body, rsig = cbor2.loads(unprot[394][0]).value
+        assert tuple(ru[396][-1]) == (enc([1, 0, []]),)
+        proof = enc([1, 0, b""])
+        ru = {**ru, 396: {**ru[396], -1: [proof]}}
+        receipt = enc(cbor2.CBORTag(18, [rp, ru, body, rsig]))
+        b[1][0] = cbor2.CBORTag(18, [prot, {**unprot, 394: [receipt]}, payload, sig])
+    yield "Receipt with byte string instead of path array", edit(full, byte_string_path), cp, None, \
         (1, "E_RECEIPT_SIG"), None
 
     def bad_receipt(b):
