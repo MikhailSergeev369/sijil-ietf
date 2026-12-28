@@ -1,73 +1,87 @@
 # A proposed shared-gateway example for AEE
 
-**Status:** a documentation proposal for AEE -04 discussion. The record names
-and fields are illustrative, not normative. Separate synthetic controls and
-local TLS endpoint experiments are linked below; the full fixture remains
-unimplemented.
+Two services, B and C, share a host. A caller has a receipt for an invoice
+request and B has a matching admission receipt. Can a reviewer tell which
+service the gateway selected, what it sent and whether B allowed
+that particular attempt?
 
-AEE -03 leaves open what a gateway forwarding statement should establish:
-route selection or observed egress, and how a recipient identifies the
-configuration that applied. [AEE -03, open issues][aee-open] Its shared-host
-discussion also explains why a matching request digest and a declared host may
-not identify the selected backend. This example develops that specific
-question. [AEE -03, shared front ends][aee-shared]
+[AEE -04, Section 11][aee-shared] explains why the host and request digest
+alone cannot identify the intended backend. [Section 14][aee-open] leaves
+the scope of a gateway forwarding statement open. This example separates
+three claims so a reviewer can keep the findings that survive a gap in
+the evidence.
+
+The gateway records, attempt identifier, stream binding and B's companion
+record below are proposals for discussion. They add no requirements to AEE.
+The full example has yet to be implemented. For a first reading, start
+with the [questions alone](shared-gateway-review.md).
 
 ## 1. Three separate claims
 
-| Claim | Proposed evidence | Boundary |
+| Claim | Evidence in this example | Limit |
 | --- | --- | --- |
-| G selected B for this attempt. | G's signed selection record, tied to the attempt and applicable configuration. | A routing decision does not establish transmission. |
-| G observed a complete transmission toward an authenticated B endpoint. | G's signed egress record from the specified transmit observer. | Egress observation does not itself establish B's receipt, admission or execution. |
-| B admitted this attempt. | B's verified admission with decision `allow`, plus a companion record linking the admission to this transport attempt. | Admission does not establish that the application created an invoice. |
+| G selected B for this attempt. | An accepted selection record S for this attempt, naming B and the claimed snapshot. | Whether G followed the active routing policy also depends on the configuration it used. |
+| G observed transmission of the complete request toward B. | An accepted egress record E from the specified interface, bound to an authenticated B endpoint. | The request could still fail to arrive. |
+| B allowed this attempt. | B's verified `admission` receipt with decision `allow`, reliably tied to this attempt. | B could allow a request without the application ever creating an invoice. |
 
-These conclusions depend on the accepted observation and configuration
-assumptions below. A valid signature authenticates a record; accepting its
-runtime assertions requires an adequate basis for that observer and boundary.
+The reviewer verifies each signature under the expected key and checks
+who may make that observation, where it was made and which attempt it covers.
+Section 4 explains how to compare the records without conflating the claims.
 
 ## 2. Request and routing case
 
-Use the Appendix A `POST /invoices` request to `api.customer.example`.
-Services B and C both declare that host. Gateway G routes an authenticated blue
-tenant to B and a green tenant to C. In this case, tenant context is outside the
-HTTP `call_digest`, so identical digest-covered requests can reach either
-backend.
+Use the [AEE -04 Appendix A.5][aee-request] `POST /invoices` request to
+`api.customer.example`. Services B and C both declare that host. Gateway G
+routes authenticated blue tenants to B and green tenants to C. This example
+deliberately puts tenant context outside the fields covered by
+`call_digest`. Two requests with the same digest can therefore take
+different routes.
 
-Let `r` identify caller receipt 3 by its Evidence Service issuer, sequence and
-record hash:
+Let `r` be the three fields identifying caller receipt 3. Let `d` be the
+digest bytes from its separate `call_digest` field.
 
 ```text
-issuer: https://harness.example/issuer
-seq: 3
-record-hash: 6724c98d2b78fe984db24ce2d8cb63cc214171928ec4f9ebb09770e3d9196fa7
-d: 544d017602d3f2c25b263dc8b8a7c124a27f447f9820363ba99793d5baeda60f
+r.issuer:      https://harness.example/issuer
+r.seq:         3
+r.record-hash: 6724c98d2b78fe984db24ce2d8cb63cc214171928ec4f9ebb09770e3d9196fa7
+d:             544d017602d3f2c25b263dc8b8a7c124a27f447f9820363ba99793d5baeda60f
 ```
 
-Here `d` denotes the SHA-256 digest bytes in the Appendix A HTTP
-`call_digest`. It commits to the deterministic CBOR array
-`[method, request-target, content-digest]`; it is not the body digest alone.
-Caller receipt 3 records `allow` and
-`egress_host=api.customer.example`. [AEE -03, HTTP binding and
-Appendix A][aee-request]
+For this [HTTP binding][aee-http], `d` is SHA-256 of the deterministic
+CBOR array `[method, request-target, content-digest]`. Caller receipt 3
+records `allow` and `egress_host=api.customer.example`. That decision
+belongs to the caller. B makes its own decision.
 
-G assigns a fresh 128-bit attempt identifier `a`, replaces any incoming value
-of that identifier, and carries it to the backend. This identifier supplements
-`r`; it does not replace the admission duplicate-reference rule.
+For each attempt, worker G/7 replaces any incoming attempt label with a fresh
+128-bit identifier `a` and passes it to the backend. Fix the target attempt before
+looking for a matching decision. In this example the reviewer starts with
+G/7's accepted assignment of `a` to that attempt for `r`. A copied
+label alone cannot identify the delivery that reached B.
 
 ## 3. Evidence supplied to the relying party
 
 ### Caller and receiving service
 
-Supply the caller's and B's separately verifiable AEE Bundles, with the trust,
-policy and out-of-band inputs required by AEE -03. Include applicable signed
-tree sizes and roots where precedence is to be established.
+For a full [Linked Bundle][aee-bundle] check, supply separately verifiable
+Bundles for the caller and B, together with the required trust, policy and
+out-of-band inputs. Include applicable signed tree sizes and roots where
+precedence is to be established. The pair in [A.5][aee-request] and
+[A.7][aee-pair] illustrates the link. A.7 identifies the additional epoch
+and policy evidence needed for full verification.
 
-B's admission records `caller_ref=r`, its own receive-side digest, its
-decision and its admission basis. B authenticates the original caller and
-applies its duplicate-reference rule. The relying party performs all applicable
-Bundle verification and Linked Verification checks, including principal,
-transaction and actor-chain matching. A fresh gateway attempt identifier does
-not relax those checks. See [AEE -03, admission][aee-admission] and
-[Linked Verification][aee-linked].
+B authenticates the caller and computes its own receive-side digest.
+Its ingress decision point records `allow` or `block` in an `admission`
+receipt D. In this example D carries `caller_ref=r`. Apply the
+[admission rules][aee-admission], including `admission_basis` where
+required. A fresh `a` does not reset the atomic check for a previously
+recorded `caller_ref` in B's own Evidence Chain.
+
+Perform the applicable [linking][aee-linking] and [Linked Verification][aee-linked]
+checks, including `principal_link`, `txn`, `actor_chain`, host and digest.
+Keep the AEE result separate from the four questions in Section 4.
+A linked pair can pass with a `block` at B. A failure to supply
+B's evidence leaves the reviewer without a decision for that attempt.
+See [the scope of PASS][aee-pass].
 
 ### Applicable configuration
 
@@ -81,25 +95,34 @@ attempt's live context for selection and egress. Supply the snapshot and
 signed worker history through sequence 42. The recipient rehashes the snapshot
 and checks the recorded activation and attempt bindings.
 
-The fixture requires capture of every relevant activation and a binding to
+This example requires capture of every relevant activation and a binding to
 the configuration actually used. Sequence continuity and signatures alone do
 not establish either property. They require accepted observation evidence or
 an explicit trust premise about the instrumentation. A current configuration
 pointer is insufficient to identify an earlier attempt's applicable rules.
 
 If complete activation capture or binding to actual use is unresolved, the
-applicable configuration remains unknown under this fixture's verification
-path. Preserve separately supported findings.
+applicable configuration remains unknown under these assumptions. Preserve separately supported findings.
+
+For this example, a separate trust policy names B's TLS identity, G/7's
+transmit interface and the keys accepted for each role at the relevant
+time. Check the authenticated peer and the observation point against that
+policy. This gives the reviewer a basis for those checks even if the
+activation history for `k` is incomplete. If a required identity or observation point
+depends solely on an unresolved snapshot, a link that needs it stays unknown.
 
 ### Selection and egress records
 
-At sequence 41, G/7 signs:
+G/7 uses separate keys for the routing decision and the transmit observation.
+The relying party assesses each role separately. At sequence 41 the routing
+component signs the selection.
 
 ```text
 S = route_selected(r, a, d_in, k, tenant=blue, selected=B)
 ```
 
-At sequence 42, it signs:
+At sequence 42 the transmit observer signs the egress record only after
+observing the complete request leave the specified interface.
 
 ```text
 E = egress_observed(H(S), r, a, d_out, k, peer=B, stream_binding)
@@ -107,18 +130,22 @@ E = egress_observed(H(S), r, a, d_out, k, peer=B, stream_binding)
 
 Both records cover their type, worker, sequence and observation time.
 `H(S)` is SHA-256 of the exact retained signed COSE_Sign1 bytes of S.
+This is a local reference in the example. It differs in purpose from
+the AEE record hash, statement digest and HTTP `call_digest`.
 
 This bounded HTTP/2 fixture uses a request with content and no trailers. The
 transmit observer maps its HEADERS/CONTINUATION and DATA frames through the
 final DATA frame with END_STREAM to TLS records, and observes those records
-leave G's upstream interface. Only that observation triggers E. A queue entry,
-local write or partial send is insufficient. A broader fixture would need to
+leave G's upstream interface. A queue entry, local write or
+partial send is insufficient. A broader fixture would need to
 handle terminal HEADERS and trailers as well. [RFC 9113, Section 8.1][http2]
 
 ### B's companion record
 
-Use one fresh mutually authenticated TLS 1.3 connection per attempt and close
-it after the exchange. Each endpoint derives:
+Use one fresh mutually authenticated TLS 1.3 connection per attempt.
+Use the channel binding for a single authentication mechanism instance
+and close the connection immediately when the upper-layer protocol ends.
+Each endpoint derives the following value.
 
 ```text
 stream_binding =
@@ -127,60 +154,96 @@ stream_binding =
 ```
 
 Use the 32-byte `tls-exporter` channel binding defined by [RFC 9266,
-Section 2][tls]. For this proposed binding, encode it as a CBOR byte string and
-`stream-id` as an unsigned integer. The RFC's connection-use restriction is
-retained; this example does not reuse one binding across authentication
-instances. [RFC 9266, Section 4.1][tls-use]
+Section 2][tls] and observe [Section 4.1][tls-use]. Encode the exporter
+as a CBOR byte string and `stream-id` as an unsigned integer.
 
-B's TLS peer is G/7. B separately authenticates the original caller under its
-admission procedure. B signs a companion record containing the admission's
-issuer, sequence and record hash, plus `r`, `a`, its measured digest
-`d_B`, authenticated peer G/7 and its derived stream binding. The proposed
-gateway and companion records accompany the Linked Bundle.
+B's TLS peer is G/7. B separately authenticates the original caller.
+B signs a companion record T naming D by issuer, sequence and record hash.
+T also carries `r`, `a`, B's measured digest `d_B`, the authenticated
+peer G/7 and B's derived stream binding. Supply S, E and T alongside the
+Linked Bundle. They are outside the AEE Bundle format.
 
-## 4. Positive condition and limits
+A reviewer can tie D to the target through an accepted E and T, or by a
+separate accepted basis that survives removing E. For example, assume a
+trusted connection record binds G/7's target attempt to a particular
+session and stream independently of the transmit observer. T binds D to
+that same session and stream at B. This can identify the decision without
+establishing which interface observed transmission. The exercise stipulates
+this extra evidence only where stated. The label `a` in T by itself does
+not supply that evidence.
 
-A positive result for all three claims requires **B's admission decision to be
-`allow`**. Verifying a signed `block` record does not meet that condition.
-Evaluate the link of B's decision to the attempt separately from its value:
-a verified `block` may be linked without establishing admission with `allow`.
+## 4. How to evaluate a claim
 
-Check signatures and each key's accepted role and validity under the declared
-time basis. For egress, check that the relying party accepts the observer's
-key for G/7 and the specified observation point. Key-role acceptance is
-separate from the basis for relying on runtime assertions.
-Match the snapshot, selection hash, caller reference, attempt
-identifier, selected backend, authenticated peer identities and stream binding.
-With no change to fields covered by `call_digest`, require:
+First record what the supplied objects say. For example, compare the
+selection reference in E with the hash of the supplied S. Then ask which
+observations the relying party accepts. A matching reference can survive
+even when the underlying observation cannot establish a link between events.
+
+Use **yes** if the evidence establishes the exact claim, **no** if it
+establishes the contrary and **unknown** if it settles neither. A missing
+record or an unacceptable observer leaves a gap. A verified mismatch can
+refute a link between a particular pair without ruling out another record.
+
+For each claim, check the relevant signatures, role, validity, observation
+point and attempt binding. Compare only the fields needed by that claim.
+For an unchanged request, the complete positive example requires
 
 ```text
 d = d_in = d_out = d_B
 ```
 
-Compute these values separately at the caller, G's ingress, G's egress and B.
-Under accepted observer and configuration-binding assumptions, the matched
-records support the three claims separately. If TLS terminates at a shared
-proxy, G's observation identifies that proxy. An invoice-creation claim needs
-application evidence.
+The caller, G's ingress, G's egress and B compute these values separately.
+For the proposed transport link, also check the two authenticated peer
+identities and both endpoints' stream bindings. A shared TLS terminator
+would identify the proxy at that boundary.
+
+| Question | What the reviewer tests |
+| --- | --- |
+| Q1. Did B allow the target attempt? | Identify D for that attempt. A verified `allow` supports the claim and a verified `block` refutes it. Without a reliable association, the target decision is unknown. |
+| Q2. Does the supplied E describe the same delivery as the decision identified by T and D? | Require an accepted interface observation and an accepted decision with its companion. Compare `r`, attempt, digest, peers and stream binding. An established difference in attempt or stream refutes this pairing even when the contents match. |
+| Q3. Can we identify the configuration G/7 actually used? | Check snapshot identity, scope, validity, activation coverage and the binding to actual use. Whether the route complied with that configuration is a further question. |
+| Q4. Does the supplied S correspond to the transmission observed in E? | Require an accepted selection and an adequate transmit observation. Check the exact signed selection reference, worker, attempt, `r`, digest, snapshot identifier and backend. Matching identifiers alone cannot establish activation. |
+
+**Worked example (C3 and C5).** G/7 observed transmission of attempt `a1`. The only supplied decision
+is an authenticated `allow` for attempt `a2` on another connection. Both
+requests have the same content. The supplied records identify different
+deliveries, so Q2 is **no**. Nothing supplied tells us whether the service
+allowed `a1`, so Q1 is **unknown**. Now remove the decision and its companion.
+Q2 becomes **unknown** because there is no longer a pair to compare. Q1
+stays **unknown**. Neither result says whether an invoice was created.
+
+If E names a different signed selection from the supplied S, Q4 concerns
+that supplied S. When the referenced object is unavailable, its contents
+remain unknown. Re-signing unchanged content can produce different signed
+bytes. A mismatch alone does not establish a change of routing intent.
 
 ## 5. Counterexamples and expected findings
 
+Treat each row as a separate history. The reviewer can use only the
+evidence supplied, even when the scenario tells us what actually happened.
+
 | Case | Expected finding |
 | --- | --- |
-| G selects B; the upstream connection fails before transmission. | Selection is supported. A missing egress record alone leaves transmission unknown. |
-| G observes egress to B; B records `block`. | Retain observed transmission and B's refusal. A missing B record would instead leave admission unknown. |
-| G sends to C; B admits an identical request carrying the same caller reference through another permitted ingress. | With the caller's Bundle and B's Bundle supplied, but C's admission absent, ordinary Linked Verification may pass. B's peer and stream evidence do not link that admission to G's egress to C. |
-| A retry reuses `r` and `d` with a fresh `a`. | Do not pair the first egress with the retry's admission. The new attempt identifier does not reset B's duplicate-reference rule. |
-| Snapshots 17 and 18 route blue differently; only a current pointer is available. | The applicable configuration is unknown. Preserve any separately verified admission finding from B. |
-| G rewrites the path to `/v2/invoices`. | Retain both digests. Ordinary caller-to-B Linked Verification reports a digest mismatch; a transformation claim requires separate evidence. |
+| G selects B. The upstream connection fails before transmission. | Selection is supported. The missing record on its own leaves transmission unknown. |
+| G observes egress to B. B records `block`. | Retain observed transmission and B's refusal. Without B's decision evidence, admission stays unknown. |
+| G sends to C. B admits an identical request carrying the same caller reference through another permitted ingress. | With the caller's Bundle and B's Bundle supplied, but C's admission absent, ordinary Linked Verification may pass. B's peer and stream evidence do not link that admission to G's egress to C. |
+| A retry reuses `r` and `d` with a fresh `a`. | Keep the two deliveries separate. If both admissions name the same caller receipt in one Linked Bundle, check 4 in Section 9.1 fails with `E_CALLER_MISMATCH`. |
+| Snapshots 17 and 18 route blue differently and only a current pointer is available. | The applicable configuration is unknown. Preserve any separately verified admission finding from B. |
+| G rewrites the path to `/v2/invoices`. | Retain both digests. With both receipts present and the caller reference resolved, the changed digest yields `E_CALL_MISMATCH`. A transformation claim needs separate evidence. |
 
 ## 6. Review controls
 
-The [companion review cases](shared-gateway-review.md) separate decision value,
-transport correlation, observation adequacy and configuration applicability.
-The [research reproduction instructions][research] describe synthetic signed
-records and local HTTP/2/TLS endpoint experiments. They do not establish
-interface-level egress, complete activation capture or full Linked Verification.
+The [review sheet](shared-gateway-review.md) gives ten variations on the
+same request. Keep the four findings separate in each one. A reviewer can
+report an accepted link to a refusal, or an independently established
+decision with an unresolved interface observation.
+
+[Research materials][research] cover synthetic signed records and local
+HTTP/2 over TLS experiments at the endpoints. They do not demonstrate
+interface capture, complete activation history or full Linked Verification.
+The [single Bundle in A.10][aee-single] and its [test verifier][vectors]
+are a separate exercise. That verifier does not implement admission or
+Linked Verification.
 
 ## 7. Questions before implementation
 
@@ -193,22 +256,19 @@ interface-level egress, complete activation capture or full Linked Verification.
 4. How should a consumer report each supported, conflicting or unresolved
    claim while preserving useful findings from the other boundaries?
 
-The existing complete-Bundle vector and author-supplied test verifier are a
-separate baseline, pinned at
-[`f71ff596f3ed23a9025e6d282c41bd758dfe2784`][vectors].
-That verifier does not implement admission or Linked Verification. Running it
-would not implement or validate the proposed gateway fixture. [AEE -03,
-Complete Bundle][aee-bundle]
-
-[aee-open]: https://github.com/devinwarp/sijil-ietf/blob/8993051fca6cc4db5bf0750a03f6f708c2365cfe/draft-thaha-scitt-agent-execution-evidence-03.md#L1626-L1627
-[aee-shared]: https://github.com/devinwarp/sijil-ietf/blob/8993051fca6cc4db5bf0750a03f6f708c2365cfe/draft-thaha-scitt-agent-execution-evidence-03.md#L1474-L1476
-[aee-request]: https://github.com/devinwarp/sijil-ietf/blob/8993051fca6cc4db5bf0750a03f6f708c2365cfe/draft-thaha-scitt-agent-execution-evidence-03.md#L1778-L1784
-[aee-admission]: https://github.com/devinwarp/sijil-ietf/blob/8993051fca6cc4db5bf0750a03f6f708c2365cfe/draft-thaha-scitt-agent-execution-evidence-03.md#L1095-L1108
-[aee-linked]: https://github.com/devinwarp/sijil-ietf/blob/8993051fca6cc4db5bf0750a03f6f708c2365cfe/draft-thaha-scitt-agent-execution-evidence-03.md#L1391-L1416
-[aee-bundle]: https://github.com/devinwarp/sijil-ietf/blob/8993051fca6cc4db5bf0750a03f6f708c2365cfe/draft-thaha-scitt-agent-execution-evidence-03.md#L1855-L1857
+[aee-open]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#section-14
+[aee-shared]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#section-11
+[aee-request]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#appendix-A.5
+[aee-pair]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#appendix-A.7
+[aee-http]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#section-6.7
+[aee-admission]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#section-6.7.2
+[aee-linking]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#section-6.7.3
+[aee-bundle]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#section-8
+[aee-linked]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#section-9.1
+[aee-pass]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#section-9.2
+[aee-single]: https://www.ietf.org/archive/id/draft-thaha-scitt-agent-execution-evidence-04.html#appendix-A.10
 [http2]: https://www.rfc-editor.org/rfc/rfc9113.html#section-8.1
 [tls]: https://www.rfc-editor.org/rfc/rfc9266.html#section-2
 [tls-use]: https://www.rfc-editor.org/rfc/rfc9266.html#section-4.1
-[vectors]: https://github.com/devinwarp/sijil-ietf/tree/f71ff596f3ed23a9025e6d282c41bd758dfe2784/vectors
-
+[vectors]: https://github.com/devinwarp/sijil-ietf/tree/a457decb4c2e76501d0ab141915cdaf5e53beb3d/vectors
 [research]: https://github.com/MikhailSergeev369/sijil-ietf/blob/09fa1190be72851faba5b206bbfeef4a43710e44/reproductions/shared-gateway-2026-12-10/REPRODUCE.md
